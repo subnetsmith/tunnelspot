@@ -1,5 +1,7 @@
 # tunnelspot
 
+[![tests](https://github.com/subnetsmith/tunnelspot/actions/workflows/ci.yml/badge.svg)](https://github.com/subnetsmith/tunnelspot/actions/workflows/ci.yml)
+
 Reads a Pi-hole or dnsmasq query log and flags domains that get many unique, long, random-looking subdomains, which is what DNS tunnels and many malware beacons look like.
 
 ## Install
