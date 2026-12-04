@@ -9,6 +9,17 @@ description = "Flag DNS tunnelling patterns in a Pi-hole or dnsmasq query log"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.9"
+keywords = ["dns", "dns-tunneling", "pi-hole", "dnsmasq", "threat-hunting"]
+classifiers = [
+    "Environment :: Console",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Networking :: Monitoring",
+]
+
+[project.urls]
+Homepage = "https://github.com/subnetsmith/tunnelspot"
+Issues = "https://github.com/subnetsmith/tunnelspot/issues"
 
 [project.scripts]
 tunnelspot = "tunnelspot:main"

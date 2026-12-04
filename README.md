@@ -7,7 +7,7 @@ Reads a Pi-hole or dnsmasq query log and flags domains that get many unique, lon
 ## Install
 
 ```
-pipx install git+https://github.com/subnetsmith/tunnelspot
+pipx install tunnelspot
 ```
 
 Python 3.9 or newer. No other dependencies.
