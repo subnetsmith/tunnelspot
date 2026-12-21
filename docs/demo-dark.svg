@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="805" height="323" viewBox="0 0 805 323" role="img" aria-label="user@lab: ~/tunnelspot">
+<defs><clipPath id="win"><rect width="805" height="323" rx="9"/></clipPath></defs>
+<g clip-path="url(#win)">
+<rect width="805" height="323" fill="#300a24"/>
+<rect width="805" height="36" fill="#2c2c2c"/><line x1="0" y1="36.5" x2="805" y2="36.5" stroke="#1e1e1e"/>
+<text x="402.5" y="23" text-anchor="middle" fill="#dedede" font-family="Ubuntu, Cantarell, 'Segoe UI', sans-serif" font-size="13" font-weight="700">user@lab: ~/tunnelspot</text>
+<circle cx="727" cy="18" r="9" fill="#4a4a4a"/><line x1="723" y1="18" x2="731" y2="18" stroke="#dedede" stroke-width="1.4"/><circle cx="755" cy="18" r="9" fill="#4a4a4a"/><rect x="751" y="14" width="8" height="8" fill="none" stroke="#dedede" stroke-width="1.3"/><circle cx="783" cy="18" r="9" fill="#e95420"/><path d="M779.5 14.5 L786.5 21.5 M786.5 14.5 L779.5 21.5" stroke="#ffffff" stroke-width="1.5"/>
+<g font-family="'Ubuntu Mono', 'DejaVu Sans Mono', 'Liberation Mono', ui-monospace, Consolas, monospace" font-size="13">
+<text x="22" y="72" xml:space="preserve"><tspan fill="#8ae234" font-weight="700">user@lab</tspan><tspan fill="#eeeeec">:</tspan><tspan fill="#729fcf" font-weight="700">~/tunnelspot</tspan><tspan fill="#eeeeec">$ tunnelspot sample/pihole.log</tspan></text>
+<text x="22" y="91" xml:space="preserve"><tspan fill="#eeeeec">Read 521 lines, 260 queries, 5 parent domains</tspan></text>
+<text x="22" y="110" xml:space="preserve"></text>
+<text x="22" y="129" xml:space="preserve"><tspan fill="#eeeeec">  PARENT                   QUERIES UNIQUE   LEN  BITS TXT%  TOP CLIENT       WHY</tspan></text>
+<text x="22" y="148" xml:space="preserve"><tspan fill="#eeeeec">  tunnel.example                51     51  42.0  4.36  100  192.168.50.77    random-looking, long</tspan></text>
+<text x="22" y="167" xml:space="preserve"><tspan fill="#eeeeec">    names, mostly TXT/NULL</tspan></text>
+<text x="22" y="186" xml:space="preserve"></text>
+<text x="22" y="205" xml:space="preserve"><tspan fill="#eeeeec">tunnel.example: Nov 29 19:00:18 to Nov 29 19:45:03, 1 client(s)</tspan></text>
+<text x="22" y="224" xml:space="preserve"><tspan fill="#eeeeec">  e.g. 4k4tuzcddqso4tunitw3n4e35v5nawot7dwcdb62.t.tunnel.example</tspan></text>
+<text x="22" y="243" xml:space="preserve"><tspan fill="#eeeeec">  Check what on 192.168.50.77 sends these queries.</tspan></text>
+<text x="22" y="262" xml:space="preserve"><tspan fill="#eeeeec">  Block it on Pi-hole:  pihole --wild tunnel.example</tspan></text>
+<text x="22" y="281" xml:space="preserve"><tspan fill="#eeeeec">  Or in dnsmasq.conf:   local=/tunnel.example/   (never forward it, then restart dnsmasq)</tspan></text>
+<text x="22" y="300" xml:space="preserve"><tspan fill="#eeeeec">  Known and trusted?    tunnelspot --ignore tunnel.example</tspan></text>
+</g>
+</g>
+<rect x="0.5" y="0.5" width="804" height="322" rx="9" fill="none" stroke="#1a0614"/>
+</svg>
