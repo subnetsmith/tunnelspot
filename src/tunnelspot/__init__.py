@@ -10,19 +10,27 @@ the two well.
 
 import argparse
 import gzip
+import json
+import os
 import math
 import re
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 # dnsmasq (and Pi-hole's pihole.log) query line:
 # "Nov 29 19:00:01 dnsmasq[812]: query[A] www.example.com from 192.168.50.20"
+# Also seen in real logs, so also accepted:
+# - Pi-hole's misc.extraLogging / dnsmasq log-queries=extra|proto put a query id
+#   and source port first: "dnsmasq[812]: UDP 17 192.168.50.20/53311 query[A] ..."
+# - types dnsmasq has no name for are logged as "query[type=65]"
+# - syslog copies add a hostname, or use ISO / OpenWrt logread timestamps.
 QUERY_RE = re.compile(
-    r"^(?P<ts>\w{3}\s+\d{1,2} \d{2}:\d{2}:\d{2}) \S*dnsmasq\[\d+\]: "
-    r"query\[(?P<qtype>[A-Z0-9]+)\] (?P<name>\S+) from (?P<client>\S+)$"
+    r"^(?P<ts>[\w:.+-]+(?: +[\w:.+-]+)*?)(?: +[\w.-]+)?? +\S*?dnsmasq\[\d+\]: "
+    r"(?:(?:TCP |UDP )?\d+ (?:\S+/\d+ )?)?"
+    r"query\[(?P<qtype>[A-Za-z0-9=]+)\] (?P<name>\S+) from (?P<client>\S+)$"
 )
 # Only these characters are allowed through to the report, so a crafted name
 # in the log cannot inject terminal escape codes into the output.
@@ -119,17 +127,30 @@ def read_log(lines, ignore=()):
 
 
 def reasons(p, min_unique, min_entropy, min_len):
-    """Why a parent looks like a tunnel; an empty list means it does not."""
-    if len(p.subs) < min_unique:
+    """Why a parent looks like a tunnel; an empty list means it does not.
+
+    Random-looking names alone are not enough: CDNs and video servers use short
+    hashed names too (d1x2y3z4.cloudfront.net). A tunnel wants bandwidth, so it
+    also needs long names or TXT/NULL answers.
+    """
+    if len(p.subs) < min_unique or p.mean_entropy() < min_entropy:
         return []
-    why = []
-    if p.mean_entropy() >= min_entropy:
-        why.append("random-looking")
+    why = ["random-looking"]
     if p.mean_len() >= min_len:
         why.append("long names")
-    if why and p.data_queries * 2 >= p.queries:
+    if p.data_queries * 2 >= p.queries:
         why.append("mostly TXT/NULL")
-    return why
+    return why if len(why) > 1 else []
+
+
+def fix_lines(parent, client):
+    """The commands to run for a flagged parent: find, block, or allow it."""
+    return [
+        f"Check what on {client} sends these queries.",
+        f"Block it on Pi-hole:  pihole --wild {parent}",
+        f"Or in dnsmasq.conf:   local=/{parent}/   (never forward it, then restart dnsmasq)",
+        f"Known and trusted?    tunnelspot --ignore {parent}",
+    ]
 
 
 def open_input(path):
@@ -148,12 +169,73 @@ def positive_int(text):
     return value
 
 
+# Where the query log really lives, in the order to try: Pi-hole v5.x and v6,
+# old Pi-hole, plain dnsmasq with log-facility, then the current folder.
+DEFAULT_LOGS = (
+    "/var/log/pihole/pihole.log",
+    "/var/log/pihole.log",
+    "/var/log/dnsmasq.log",
+    "pihole.log",
+)
+
+
+def find_logs():
+    """The default logs that exist, each followed by its first rotated copy."""
+    found = []
+    for path in DEFAULT_LOGS:
+        for candidate in (path, path + ".1"):
+            if os.path.isfile(candidate):
+                found.append(candidate)
+    return found
+
+
+def use_colour(stream):
+    # Colour only for a person at a terminal; https://no-color.org says any
+    # non-empty NO_COLOR turns it off.
+    return stream.isatty() and not os.environ.get("NO_COLOR")
+
+
+def report_rows(parents, args):
+    rows = []
+    for name, p in parents.items():
+        why = reasons(p, args.min_unique, args.min_entropy, args.min_length)
+        if why or (args.all and len(p.subs) >= args.min_unique):
+            rows.append((name, p, why))
+    rows.sort(key=lambda r: (not r[2], -len(r[1].subs), r[0]))
+    return rows
+
+
+def as_json(paths, read, queries, parents, rows):
+    out = {"files": paths, "lines": read, "queries": queries,
+           "parents": len(parents), "results": []}
+    for name, p, why in rows:
+        client = p.clients.most_common(1)[0][0]
+        out["results"].append({
+            "parent": name,
+            "flagged": bool(why),
+            "why": why,
+            "queries": p.queries,
+            "unique_subdomains": len(p.subs),
+            "mean_length": round(p.mean_len(), 1),
+            "mean_bits": round(p.mean_entropy(), 2),
+            "txt_percent": round(100 * p.data_queries / p.queries),
+            "top_client": client,
+            "clients": len(p.clients),
+            "first": p.first,
+            "last": p.last,
+            "example": max(sorted(p.subs), key=len) + "." + name if p.subs else name,
+            "fix": fix_lines(name, client) if why else [],
+        })
+    return json.dumps(out, indent=2)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         prog="tunnelspot",
-        description="Flag DNS tunnelling patterns in a Pi-hole / dnsmasq query log.",
+        description="Flag DNS tunnelling patterns in a Pi-hole / dnsmasq query log. "
+                    "With no files it reads " + ", ".join(DEFAULT_LOGS[:3]) + " or ./pihole.log.",
     )
-    ap.add_argument("logs", nargs="+", help="log files (.gz ok), or - for stdin")
+    ap.add_argument("logs", nargs="*", help="log files (.gz ok), or - for stdin")
     ap.add_argument("--min-unique", type=positive_int, default=20,
                     help="unique subdomains a parent needs before it is judged (default 20)")
     ap.add_argument("--min-entropy", type=float, default=3.5,
@@ -164,6 +246,8 @@ def main(argv=None):
                     help="skip this domain and everything under it (repeatable)")
     ap.add_argument("--all", action="store_true",
                     help="also list parents with many unique subdomains that were not flagged")
+    ap.add_argument("--json", action="store_true", help="print the result as JSON")
+    ap.add_argument("--version", action="version", version=f"tunnelspot {__version__}")
     args = ap.parse_args(argv)
 
     ignore = [d.lower().strip(".") for d in args.ignore]
@@ -171,8 +255,16 @@ def main(argv=None):
         if not NAME_RE.match(d):
             ap.error(f"--ignore needs a domain like example.com, got {d!r}")
 
+    paths = args.logs or find_logs()
+    if not paths:
+        print("tunnelspot: no query log found. Looked in: " + ", ".join(DEFAULT_LOGS),
+              file=sys.stderr)
+        print("Try: tunnelspot /path/to/pihole.log   (needs log-queries on in dnsmasq;"
+              " Pi-hole has it on by default)", file=sys.stderr)
+        return 3
+
     def all_lines():
-        for path in args.logs:
+        for path in paths:
             with open_input(path) as fh:
                 yield from fh
 
@@ -182,21 +274,25 @@ def main(argv=None):
         print(f"tunnelspot: cannot read {e.filename}: {e.strerror}", file=sys.stderr)
         return 3
 
+    rows = report_rows(parents, args)
+    flagged = any(why for _, _, why in rows)
+    if args.json:
+        print(as_json(paths, read, queries, parents, rows))
+        return 3 if queries == 0 else (1 if flagged else 0)
+
+    if not args.logs:
+        print("Reading " + ", ".join(paths))
     print(f"Read {read} lines, {queries} queries, {len(parents)} parent domains")
     if queries == 0:
         print("No query lines to check. Is this a pihole.log / dnsmasq log with log-queries on?")
         return 3
-
-    rows = []
-    for name, p in parents.items():
-        why = reasons(p, args.min_unique, args.min_entropy, args.min_length)
-        if why or (args.all and len(p.subs) >= args.min_unique):
-            rows.append((name, p, why))
-    rows.sort(key=lambda r: (not r[2], -len(r[1].subs)))
-
     if not rows:
         print("Nothing looks like tunnelling.")
         return 0
+
+    colour = use_colour(sys.stdout)
+    red = "\033[31m" if colour else ""
+    end = "\033[0m" if colour else ""
 
     print()
     print(f"  {'PARENT':<24} {'QUERIES':>7} {'UNIQUE':>6} {'LEN':>5} {'BITS':>5} "
@@ -206,13 +302,16 @@ def main(argv=None):
         txt = round(100 * p.data_queries / p.queries)
         print(f"  {name:<24} {p.queries:>7} {len(p.subs):>6} {p.mean_len():>5.1f} "
               f"{p.mean_entropy():>5.2f} {txt:>4}  {client:<16} "
-              f"{', '.join(why) if why else '-'}")
+              f"{red + ', '.join(why) + end if why else '-'}")
     for name, p, why in rows:
         if why:
+            client, _ = p.clients.most_common(1)[0]
             example = max(sorted(p.subs), key=len)  # sorted: same pick every run
-            print(f"\n{name}: {p.first} to {p.last}, {len(p.clients)} client(s)")
+            print(f"\n{red}{name}{end}: {p.first} to {p.last}, {len(p.clients)} client(s)")
             print(f"  e.g. {example}.{name}")
-    return 1 if any(why for _, _, why in rows) else 0
+            for fix in fix_lines(name, client):
+                print(f"  {fix}")
+    return 1 if flagged else 0
 
 
 if __name__ == "__main__":

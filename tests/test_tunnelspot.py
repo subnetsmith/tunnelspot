@@ -1,4 +1,5 @@
 import gzip
+import json
 import random
 
 import tunnelspot
@@ -87,4 +88,67 @@ def test_bad_ignore_is_rejected(tmp_path):
 
 
 def test_version():
-    assert tunnelspot.__version__ == "0.1.0"
+    assert tunnelspot.__version__ == "0.2.0"
+
+
+TUNNEL = "4k4tuzcddqso4tunitw3n4e35v5nawot7dwcdb62.t.tunnel.example"
+
+
+def test_real_log_formats_are_read():
+    # Formats taken from dnsmasq's log_query() and syslog copies of it.
+    forms = [
+        f"Dec  1 19:00:01 dnsmasq[812]: query[TXT] {TUNNEL} from 192.168.50.77",
+        # Pi-hole misc.extraLogging / log-queries=extra and =proto
+        f"Dec 21 19:00:01 dnsmasq[812]: 17 192.168.50.77/53311 query[TXT] {TUNNEL} from 192.168.50.77",
+        f"Dec 21 19:00:01 dnsmasq[812]: UDP 17 192.168.50.77/53311 query[TXT] {TUNNEL} from 192.168.50.77",
+        f"Dec 21 19:00:01 dnsmasq[812]: query[type=65] {TUNNEL} from 192.168.50.77",
+        f"Dec 21 19:00:01 router dnsmasq[812]: query[TXT] {TUNNEL} from 192.168.50.77",
+        f"2026-12-21T19:00:01.123456+00:00 router dnsmasq[812]: query[TXT] {TUNNEL} from 192.168.50.77",
+        f"Sun Dec 21 19:00:01 2026 daemon.info dnsmasq[812]: query[TXT] {TUNNEL} from fd00::77",
+    ]
+    for f in forms:
+        parents, _, queries = read_log([f])
+        assert queries == 1 and "tunnel.example" in parents, f
+
+
+def test_short_hashed_cdn_names_are_not_flagged():
+    # d<15 random chars>.cloudfront.net is random-looking but short and type A.
+    r = random.Random(2)
+    a = "abcdefghijklmnopqrstuvwxyz0123456789"
+    lines = [line("d" + "".join(r.choice(a) for _ in range(15)) + ".cloudfront.net")
+             for _ in range(60)]
+    parents, _, _ = read_log(lines)
+    p = parents["cloudfront.net"]
+    assert p.mean_entropy() >= 3.5
+    assert reasons(p, 20, 3.5, 30) == []
+
+
+def test_flagged_output_has_fix_lines_and_no_colour_when_piped(tmp_path, capsys):
+    log = tmp_path / "pihole.log"
+    log.write_text("".join(tunnel_lines()))
+    assert main([str(log)]) == 1
+    out = capsys.readouterr().out
+    assert "pihole --wild tunnel.example" in out
+    assert "local=/tunnel.example/" in out
+    assert "\033[" not in out  # capsys is not a terminal
+
+
+def test_json(tmp_path, capsys):
+    log = tmp_path / "pihole.log"
+    log.write_text("".join(tunnel_lines()))
+    assert main([str(log), "--json"]) == 1
+    data = json.loads(capsys.readouterr().out)
+    (row,) = data["results"]
+    assert row["parent"] == "tunnel.example" and row["flagged"]
+    assert row["fix"][1].endswith("pihole --wild tunnel.example")
+
+
+def test_no_arguments_reads_default_places(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(tunnelspot, "DEFAULT_LOGS", ("pihole.log",))
+    assert main([]) == 3
+    assert "no query log found" in capsys.readouterr().err
+
+    (tmp_path / "pihole.log").write_text("".join(tunnel_lines()))
+    assert main([]) == 1
+    assert "Reading pihole.log" in capsys.readouterr().out
